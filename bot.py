@@ -1,178 +1,160 @@
+"""
+Lily Telegram bot: inline message + Mini App buttons.
 
+Required environment variables:
+  TG_TOKEN       - token from @BotFather (keep it private)
+  WEB_APP_URL    - HTTPS URL of your Mini App website
+  INLINE_APP_URL - optional direct Mini App link, e.g.
+                   https://t.me/lily_bot_py/<short_name>?startapp
+
+Run: py bot.py
+Only one copy of this script should poll updates at a time.
+"""
 import json
 import os
 import sys
 import time
-import urllib.request
 import urllib.error
+import urllib.request
 
-TOKEN = os.environ.get("TG_TOKEN", "9042319307:AAFaFhhQnMMgOkAZl-L8iGmmMim4-dx_pTw")
-APP_URL = os.environ.get(
-    "APP_URL",
-    "https://sakuki21.github.io/"
-)
-
-# URL кнопки в Inline Mode
-APP_BUTTON_URL = os.environ.get("APP_BUTTON_URL", APP_URL)
+TOKEN = os.environ.get("TG_TOKEN", "").strip()
+WEB_APP_URL = os.environ.get("WEB_APP_URL", "https://sakuki21.github.io/").strip()
+INLINE_APP_URL = os.environ.get("INLINE_APP_URL", "").strip()
+API_BASE = f"https://api.telegram.org/bot{TOKEN}/"
+BOT_USERNAME = ""
 
 
 def api(method, payload=None, timeout=40):
-    url = f"https://api.telegram.org/bot{TOKEN}/{method}"
-
     data = None
     headers = {}
-
     if payload is not None:
-        data = json.dumps(payload).encode("utf-8")
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
-
-    req = urllib.request.Request(
-        url, data=data, headers=headers
-    )
-
+    request = urllib.request.Request(API_BASE + method, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode("utf-8"))
-
-    except urllib.error.HTTPError as e:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
         try:
-            return json.loads(e.read().decode("utf-8"))
+            return json.loads(error.read().decode("utf-8"))
         except Exception:
-            return {"ok": False, "description": str(e)}
+            return {"ok": False, "description": f"HTTP {error.code}: {error.reason}"}
+    except urllib.error.URLError as error:
+        return {"ok": False, "description": f"Network error: {error.reason}"}
 
-    except Exception as e:
-        return {"ok": False, "description": str(e)}
 
-
-def send_gift(chat_id):
-    """Отправляет сообщение с настоящей кнопкой Mini App."""
-
-    payload = {
+def send_private_gift(chat_id):
+    result = api("sendMessage", {
         "chat_id": chat_id,
         "text": "для тебя 💮",
         "reply_markup": {
-            "inline_keyboard": [[
-                {
-                    "text": "открыть",
-                    "web_app": {"url": APP_URL}
-                }
-            ]]
+            "inline_keyboard": [[{
+                "text": "открыть",
+                "web_app": {"url": WEB_APP_URL}
+            }]]
         }
+    })
+    if not result.get("ok"):
+        print("sendMessage error:", result.get("description"))
+
+
+def answer_inline_query(query):
+    # Inline-result buttons use a URL. A web_app button is not available
+    # for arbitrary inline-result chats.
+    item = {
+        "type": "article",
+        "id": "lily_gift",
+        "title": "для тебя 💮",
+        "description": "Отправить сообщение в этот чат",
+        "input_message_content": {"message_text": "для тебя 💮"}
     }
 
-    result = api("sendMessage", payload)
-
-    if result.get("ok"):
-        print("Подарок отправлен!")
-    else:
-        print("Ошибка:", result.get("description"))
-
-
-def answer_inline(query):
-    """Обработка Inline Mode."""
-
-    results = [{
-        "type": "article",
-        "id": "gift_001",
-        "title": "для тебя 💮",
-        "description": "Отправить сообщение с кнопкой открытия",
-        "input_message_content": {
-            "message_text": "для тебя 💮"
-        },
-        "reply_markup": {
-            "inline_keyboard": [[
-                {
-                    "text": "открыть",
-                    "url": APP_BUTTON_URL
-                }
-            ]]
+    if INLINE_APP_URL:
+        item["reply_markup"] = {
+            "inline_keyboard": [[{
+                "text": "открыть",
+                "url": INLINE_APP_URL
+            }]]
         }
-    }]
 
     result = api("answerInlineQuery", {
         "inline_query_id": query["id"],
-        "results": results,
+        "results": [item],
         "cache_time": 0,
         "is_personal": True
     })
-
     if not result.get("ok"):
-        print("Inline error:", result.get("description"))
+        print("answerInlineQuery error:", result.get("description"))
 
 
 def handle_message(message):
-    text = message.get("text", "")
-    chat_id = message["chat"]["id"]
+    text = message.get("text", "").strip()
+    chat_id = message.get("chat", {}).get("id")
+    if not chat_id:
+        return
 
     if text.startswith("/start"):
         api("sendMessage", {
             "chat_id": chat_id,
             "text": (
-                "Привет! 💮\n\n"
-                "Команды:\n"
-                "/gift — отправить подарок\n\n"
-                "Также можно использовать меня "
-                "в любом чате через @lily_bot_py"
+                f"Привет! 💮\n\nВызови меня в любом чате через "
+                f"@{BOT_USERNAME} и выбери результат.\n\n"
+                "В личном чате со мной команда /gift отправит "
+                "сообщение с кнопкой Mini App."
             )
         })
-
     elif text.startswith("/gift"):
-        send_gift(chat_id)
+        send_private_gift(chat_id)
 
 
 def main():
+    global BOT_USERNAME
     if not TOKEN:
-        sys.exit("Укажи TG_TOKEN в переменных окружения.")
-
-    if not APP_URL.startswith("https://"):
-        sys.exit("APP_URL должен начинаться с https://")
+        sys.exit("Не задан TG_TOKEN. Укажи токен в переменных окружения.")
+    if not WEB_APP_URL.startswith("https://"):
+        sys.exit("WEB_APP_URL должен начинаться с https://")
 
     me = api("getMe")
-
     if not me.get("ok"):
-        sys.exit("Ошибка авторизации: " + str(me))
+        sys.exit("Ошибка авторизации: " + str(me.get("description")))
+    BOT_USERNAME = me["result"]["username"]
 
-    username = me["result"]["username"]
+    # Use long polling; remove any webhook previously configured.
+    webhook = api("deleteWebhook", {"drop_pending_updates": False})
+    if not webhook.get("ok"):
+        sys.exit("Не удалось отключить webhook: " + str(webhook.get("description")))
 
-    print(f"Бот @{username} запущен!")
-    print(f"Inline Mode: @{username}")
-    print("Ожидание сообщений...")
+    print(f"Бот @{BOT_USERNAME} запущен.")
+    print(f"Inline: @{BOT_USERNAME} привет")
+    print("Оставь окно открытым. Для остановки нажми Ctrl+C.")
 
-    offset = 0
-
+    offset = None
     while True:
-        try:
-            updates = api("getUpdates", {
-                "offset": offset,
-                "timeout": 30,
-                "allowed_updates": [
-                    "message",
-                    "inline_query"
-                ]
-            })
+        payload = {"timeout": 30, "allowed_updates": ["message", "inline_query"]}
+        if offset is not None:
+            payload["offset"] = offset
 
-            if not updates.get("ok"):
-                print("Ошибка Telegram:", updates)
+        updates = api("getUpdates", payload, timeout=40)
+        if not updates.get("ok"):
+            description = updates.get("description", "unknown error")
+            print("getUpdates error:", description)
+            if "Conflict" in description or "terminated by other getUpdates" in description:
+                print("Уже запущен другой экземпляр бота. Останови его.")
+                time.sleep(5)
+            else:
                 time.sleep(3)
-                continue
+            continue
 
-            for update in updates.get("result", []):
-                offset = update["update_id"] + 1
-
-                if "inline_query" in update:
-                    answer_inline(update["inline_query"])
-
-                elif "message" in update:
-                    handle_message(update["message"])
-
-        except KeyboardInterrupt:
-            print("Бот остановлен.")
-            break
-
-        except Exception as e:
-            print("Ошибка:", e)
-            time.sleep(3)
+        for update in updates.get("result", []):
+            offset = update["update_id"] + 1
+            if "inline_query" in update:
+                answer_inline_query(update["inline_query"])
+            elif "message" in update:
+                handle_message(update["message"])
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nБот остановлен.")
