@@ -17,11 +17,11 @@ import time
 import urllib.error
 import urllib.request
 
-TOKEN = os.environ.get("TG_TOKEN", "").strip()
+TOKEN = os.environ.get("TG_TOKEN", "9042319307:AAFaFhhQnMMgOkAZl-L8iGmmMim4-dx_pTw").strip()
 WEB_APP_URL = os.environ.get("WEB_APP_URL", "https://sakuki21.github.io/").strip()
-INLINE_APP_URL = os.environ.get("INLINE_APP_URL", "").strip()
+INLINE_APP_URL = os.environ.get("INLINE_APP_URL", "https://t.me/lily_bot_py_bot/for_you").strip()
 API_BASE = f"https://api.telegram.org/bot{TOKEN}/"
-BOT_USERNAME = ""
+BOT_USERNAME = "@lily_bot_py_bot"
 
 
 def api(method, payload=None, timeout=40):
